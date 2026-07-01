@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SQLite has no native enum support in Prisma, so these are validated as strings at the app layer (zod):
+// User.role / BookMember.role: "PRIMARY_ADMIN" | "ADMIN" | "EMPLOYEE"
+// Entry.type: "CASH_IN" | "CASH_OUT"
+// Invitation.status: "PENDING" | "ACCEPTED"
+
+model Business {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users               User[]
+  books               Book[]
+  categories          Category[]
+  customFieldDefs     CustomFieldDefinition[]
+  invitations         Invitation[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?  @unique
+  phone        String?  @unique
+  passwordHash String?
+  role         String   @default("EMPLOYEE") // business-level role: PRIMARY_ADMIN | ADMIN | EMPLOYEE
+  isPending    Boolean  @default(false)
+  businessId   String
+  business     Business @relation(fields: [businessId], references: [id])
+  createdAt    DateTime @default(now())
+
+  bookMemberships BookMember[]
+  createdEntries  Entry[]
+  createdBooks    Book[]       @relation("BookCreatedBy")
+}
+
+model Book {
+  id          String   @id @default(cuid())
+  name        String
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id])
+  createdById String
+  createdBy   User     @relation("BookCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members BookMember[]
+  entries Entry[]
+}
+
+model BookMember {
+  id       String   @id @default(cuid())
+  bookId   String
+  book     Book     @relation(fields: [bookId], references: [id])
+  userId   String
+  user     User     @relation(fields: [userId], references: [id])
+  role     String   @default("EMPLOYEE") // ADMIN | EMPLOYEE (book-level)
+  addedAt  DateTime @default(now())
+
+  @@unique([bookId, userId])
+}
+
+model Category {
+  id         String   @id @default(cuid())
+  name       String
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+
+  entries Entry[]
+}
+
+model CustomFieldDefinition {
+  id         String   @id @default(cuid())
+  label      String
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model Entry {
+  id            String   @id @default(cuid())
+  bookId        String
+  book          Book     @relation(fields: [bookId], references: [id])
+  type          String // CASH_IN | CASH_OUT
+  amountPaise   Int
+  note          String?
+  paymentMode   String   @default("Cash")
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id])
+  customFields  String? // JSON-encoded map of CustomFieldDefinition.label -> value
+  createdById   String
+  createdBy     User     @relation(fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  attachments Attachment[]
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  entryId   String
+  entry     Entry    @relation(fields: [entryId], references: [id])
+  fileUrl   String
+  fileName  String
+  mimeType  String
+  createdAt DateTime @default(now())
+}
+
+model Invitation {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  userId     String   @unique
+  status     String   @default("PENDING") // PENDING | ACCEPTED
+  createdAt  DateTime @default(now())
+  resentAt   DateTime?
+}
